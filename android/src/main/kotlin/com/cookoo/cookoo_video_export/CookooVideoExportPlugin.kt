@@ -1,8 +1,6 @@
 package com.cookoo.cookoo_video_export
 
-import android.media.Image
 import android.media.MediaCodec
-import android.util.Log
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
@@ -12,6 +10,7 @@ import android.os.Looper
 import android.os.StatFs
 import android.system.ErrnoException
 import android.system.OsConstants
+import android.util.Log
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -214,6 +213,7 @@ private class EncodeSession(
     private val encoder: MediaCodec
     private val muxer: MediaMuxer
     private val info = MediaCodec.BufferInfo()
+    private val converter = RgbaToYuv420(width, height)
     private var track = -1
     private var muxing = false
     private var lastFrame = -1L
@@ -262,7 +262,13 @@ private class EncodeSession(
         }
         val image = encoder.getInputImage(index) ?: throw EncoderError("failed", "The encoder gave no frame to fill.")
         val conversionStart = profile?.now() ?: 0L
-        writeYuv(rgba, image)
+        val planes = image.planes
+        converter.write(
+            rgba,
+            YuvOutputPlane(planes[0].buffer, planes[0].rowStride, planes[0].pixelStride, width),
+            YuvOutputPlane(planes[1].buffer, planes[1].rowStride, planes[1].pixelStride, width / 2),
+            YuvOutputPlane(planes[2].buffer, planes[2].rowStride, planes[2].pixelStride, width / 2),
+        )
         val queueStart = profile?.now() ?: 0L
         encoder.queueInputBuffer(index, 0, width * height * 3 / 2, timeUs(frame), 0)
         lastFrame = frame
@@ -311,8 +317,11 @@ private class EncodeSession(
 
     /** Moves whatever the encoder has finished into the file. */
     private fun drain(endOfStream: Boolean) {
+        // A normal append only drains output already available. Waiting for
+        // delayed frames here serializes the caller with the codec.
+        val timeoutUs = if (endOfStream) TIMEOUT_US else 0L
         while (true) {
-            val index = encoder.dequeueOutputBuffer(info, TIMEOUT_US)
+            val index = encoder.dequeueOutputBuffer(info, timeoutUs)
             when {
                 index == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!endOfStream) return
                 index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
@@ -331,45 +340,6 @@ private class EncodeSession(
                     encoder.releaseOutputBuffer(index, false)
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
                 }
-            }
-        }
-    }
-
-    /**
-     * BT.709 limited range, in integers. Chroma is the average of each 2×2
-     * block, so the edges of white type stay clean. Plane strides are read
-     * from the image — encoders differ (planar, semi-planar, padded rows).
-     */
-    private fun writeYuv(rgba: ByteArray, image: Image) {
-        val y = image.planes[0]
-        val u = image.planes[1]
-        val v = image.planes[2]
-        val yBuf = y.buffer
-        val yRow = y.rowStride
-        val yPix = y.pixelStride
-        for (row in 0 until height) {
-            var src = row * width * 4
-            var dst = row * yRow
-            for (col in 0 until width) {
-                val r = rgba[src].toInt() and 0xFF
-                val g = rgba[src + 1].toInt() and 0xFF
-                val b = rgba[src + 2].toInt() and 0xFF
-                yBuf.put(dst, (((47 * r + 157 * g + 16 * b + 128) shr 8) + 16).toByte())
-                src += 4
-                dst += yPix
-            }
-        }
-        val uBuf = u.buffer
-        val vBuf = v.buffer
-        for (row in 0 until height / 2) {
-            for (col in 0 until width / 2) {
-                val a = (row * 2 * width + col * 2) * 4
-                val c = a + width * 4
-                val r = ((rgba[a].toInt() and 0xFF) + (rgba[a + 4].toInt() and 0xFF) + (rgba[c].toInt() and 0xFF) + (rgba[c + 4].toInt() and 0xFF)) shr 2
-                val g = ((rgba[a + 1].toInt() and 0xFF) + (rgba[a + 5].toInt() and 0xFF) + (rgba[c + 1].toInt() and 0xFF) + (rgba[c + 5].toInt() and 0xFF)) shr 2
-                val b = ((rgba[a + 2].toInt() and 0xFF) + (rgba[a + 6].toInt() and 0xFF) + (rgba[c + 2].toInt() and 0xFF) + (rgba[c + 6].toInt() and 0xFF)) shr 2
-                uBuf.put(row * u.rowStride + col * u.pixelStride, (((-26 * r - 86 * g + 112 * b + 128) shr 8) + 128).toByte())
-                vBuf.put(row * v.rowStride + col * v.pixelStride, (((112 * r - 102 * g - 10 * b + 128) shr 8) + 128).toByte())
             }
         }
     }

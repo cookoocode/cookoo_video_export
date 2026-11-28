@@ -119,3 +119,36 @@ was rerun successfully at both resolutions after this fix. Run
 against the production Swift timing repair, including time-base conversion,
 NTSC timing and unchanged handling of VFR/mismatched inputs. Simulator results
 do not establish physical iPad hardware performance.
+
+## Android append throughput on the Galaxy S22
+
+Hilite's profile runner exported a 30-second, 1080 × 1920 H.264 fixture at 30 fps on
+the SM-S901U running Android 16. Both runs prepared and appended frames sequentially.
+The input file, RGBA rendering, and encoder settings matched across runs.
+
+| Append portion | Original, first 90 frames | Patched, all 900 frames |
+| --- | ---: | ---: |
+| Input dequeue and image acquisition | 0.50 ms/frame | 0.55 ms/frame |
+| RGBA-to-YUV conversion and writes | 70.68 ms/frame | 21.15 ms/frame |
+| Queue input | 2.36 ms/frame | 4.13 ms/frame |
+| Drain output | 19.55 ms/frame | 1.02 ms/frame |
+| Outside native append | 16.56 ms/frame | 16.81 ms/frame |
+
+Outside native append includes platform-channel serialization, transfer, worker
+dispatch, and reply. It is computed by subtracting the measured native stages
+from the interval observed in Dart. The original stage split uses a 90-frame diagnostic. The patched split covers
+the full run. Native timings are opt-in through
+`adb shell setprop log.tag.CookooEncodeProfile VERBOSE`. Look for the totals in
+`adb logcat -d -s CookooEncodeProfile:V` after finishing a session.
+
+The full append total fell from 99.55 s to 39.29 s. End-to-end export fell from
+208.01 s to 146.39 s. The preview PNG and encoded H.264 and AAC stream payload
+hashes matched, with all 900 video frames and 30 s of audio present. Peak sampled
+process RSS increased from 301 MiB to 395 MiB in these runs and was 270 MiB at
+the end of the patched run. Longer exports and memory-constrained devices still
+need qualification.
+
+The Android JVM tests cover limited-range BT.709 values, planar padding,
+both chroma interleave orders, and the last visible sample of truncated rows.
+The encoder example also passed its Android emulator smoke tests for fractional
+frame rate, AAC muxing, cancellation, and supported HD configurations.

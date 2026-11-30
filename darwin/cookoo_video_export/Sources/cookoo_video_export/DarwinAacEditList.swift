@@ -1,3 +1,4 @@
+import CoreMedia
 import Foundation
 
 /// Restores the source presentation edit after passthrough muxing, leaving
@@ -36,6 +37,40 @@ enum DarwinAacEditList {
       throw CompositeFailure("AAC edit duration is out of range.")
     }
     let duration = UInt64(rawDuration)
+    try writeEdit(to: outputFile, movie: movie, offset: offset, track: outputTrack, duration: duration, start: start)
+  }
+
+  /// Trim priming from AAC produced by AudioMux's Apple AAC-LC encoder if
+  /// AVFoundation's passthrough muxer omitted the encoder delay.
+  static func trimEncoderPriming(output: URL, audioDuration: CMTime) throws {
+    let file = try FileHandle(forUpdating: output)
+    defer { try? file.close() }
+    let (movie, offset) = try readMovie(file)
+    guard let track = try audioTrack(movie) else { return }
+    let media = try track.required("mdia")
+    guard try isAac(media) else { return }
+    if let edit = try track.child("edts")?.child("elst") {
+      guard edit.version <= 1, try edit.data.integer(4) == 1,
+            try edit.data.integer(edit.version == 0 ? 12 : 16, length: edit.version == 0 ? 4 : 8) == 0,
+            try edit.data.integer(edit.version == 0 ? 16 : 24) == 0x10000 else { return }
+    }
+
+    let header = try media.required("mdhd")
+    let mediaTimescale = try timescale(header)
+    let movieTimescale = try timescale(movie.required("mvhd"))
+    guard mediaTimescale == 48_000, let movieRate = Int32(exactly: movieTimescale) else { return }
+    let priming: UInt64 = 2_112
+    let samples = try header.data.integer(header.version == 0 ? 16 : 24, length: header.version == 0 ? 4 : 8)
+    guard samples > priming, let available = Int64(exactly: samples - priming) else { return }
+    let audibleDuration = CMTimeMinimum(audioDuration, CMTime(value: available, timescale: 48_000))
+    let duration = CMTimeConvertScale(audibleDuration, timescale: movieRate, method: .roundTowardZero)
+    guard duration.isNumeric, duration.value > 0 else { return }
+    try writeEdit(to: file, movie: movie, offset: offset, track: track, duration: UInt64(duration.value), start: priming)
+  }
+
+  private static func writeEdit(
+    to outputFile: FileHandle, movie: Box, offset: UInt64, track outputTrack: Box, duration: UInt64, start: UInt64
+  ) throws {
     var elst = Data()
     for value in [0x01000000, 1] { elst.append(integer: UInt64(value), length: 4) }
     elst.append(integer: duration, length: 8)

@@ -123,6 +123,7 @@ final class AudioMuxJob {
     guard export.status == .completed else { throw export.error ?? failure("Video muxing failed.") }
     if cancelled { throw failure() }
     try preserveVideoTiming(from: URL(fileURLWithPath: videoPath), to: output)
+    try DarwinAacEditList.trimEncoderPriming(output: output, audioDuration: position)
     completed = true
     let bytes = (try FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)?.intValue ?? 0
     return ["path": path, "bytes": bytes]

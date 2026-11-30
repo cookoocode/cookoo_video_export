@@ -1,3 +1,7 @@
+## Unreleased
+
+- Preserve the audible start of AAC encoded by the existing Darwin AudioMux path.
+
 ## 0.2.0
 
 - Add source-video compositing on Android, iOS and macOS.

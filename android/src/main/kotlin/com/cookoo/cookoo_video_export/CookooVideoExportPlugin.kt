@@ -38,6 +38,8 @@ import java.util.concurrent.Executors
  */
 class CookooVideoExportPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var channel: MethodChannel
+    private lateinit var compositeChannel: MethodChannel
+    private lateinit var composites: CompositeChannel
     private lateinit var cacheDir: File
     private lateinit var context: android.content.Context
     private val audioJobs = HashMap<Int, AudioMuxJob>()
@@ -51,10 +53,15 @@ class CookooVideoExportPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         cacheDir = context.cacheDir
         channel = MethodChannel(binding.binaryMessenger, "cookoo_video_export/encoder")
         channel.setMethodCallHandler(this)
+        composites = CompositeChannel(context)
+        compositeChannel = MethodChannel(binding.binaryMessenger, "cookoo_video_export/composite")
+        compositeChannel.setMethodCallHandler(composites)
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
+        compositeChannel.setMethodCallHandler(null)
+        composites.close()
         audioJobs.values.forEach { it.cancel(); it.reply(AudioMuxError("cancelled", "Engine detached.", null)) }
         audioJobs.clear()
         worker.execute {

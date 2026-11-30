@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:cookoo_video_export/cookoo_video_export.dart';
 
 void main() => runApp(const MaterialApp(home: Example()));
@@ -16,6 +16,8 @@ class Example extends StatefulWidget {
 class _ExampleState extends State<Example> {
   String status = 'Export a two-second 640 × 360 test video.';
   bool busy = false;
+  VideoFile? original;
+  CompositeCancellation? compositeCancellation;
   Future<void> export() async {
     setState(() {
       busy = true;
@@ -53,6 +55,7 @@ class _ExampleState extends State<Example> {
       }
       final file = await session.finish();
       session = null;
+      original = file;
       if (mounted) setState(() => status = '${file.path}\n${file.bytes} bytes');
     } catch (error) {
       if (mounted) setState(() => status = '$error');
@@ -60,6 +63,90 @@ class _ExampleState extends State<Example> {
       await session?.cancel();
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  Future<void> composite() async {
+    final source = original;
+    if (source == null) return;
+    final cancellation = CompositeCancellation();
+    setState(() {
+      busy = true;
+      compositeCancellation = cancellation;
+      status = 'Compositing…';
+    });
+    final directory = await Directory.systemTemp.createTemp(
+      'cookoo-composite-',
+    );
+    try {
+      final recorder = ui.PictureRecorder();
+      final painter = TextPainter(
+        text: const TextSpan(
+          text: 'Composite onto source video',
+          style: TextStyle(color: Colors.white, fontSize: 22),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      painter.paint(Canvas(recorder), Offset.zero);
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(
+        painter.width.ceil(),
+        painter.height.ceil(),
+      );
+      final overlay = File('${directory.path}/caption.png');
+      try {
+        final png = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+        await overlay.writeAsBytes(png.buffer.asUint8List());
+      } finally {
+        painter.dispose();
+        picture.dispose();
+        image.dispose();
+      }
+      final file =
+          await CompositeJob(
+            sourcePath: source.path,
+            outputSpec: CompositeOutputSpec(
+              path: '${directory.path}/captioned.mp4',
+            ),
+            overlays: [
+              OverlayTrack([
+                OverlayImage(
+                  path: overlay.path,
+                  start: const Duration(milliseconds: 250),
+                  end: const Duration(milliseconds: 1750),
+                  left: 0.25,
+                  top: 0.75,
+                  width: 0.5,
+                  height: 0.1,
+                ),
+              ]),
+            ],
+          ).run(
+            cancel: cancellation,
+            onProgress: (progress) {
+              if (mounted) {
+                setState(
+                  () => status = 'Compositing ${(progress * 100).round()}%',
+                );
+              }
+            },
+          );
+      if (mounted) setState(() => status = '${file.path}\n${file.bytes} bytes');
+    } catch (error) {
+      if (mounted) setState(() => status = '$error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          compositeCancellation = null;
+        });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    compositeCancellation?.cancel();
+    super.dispose();
   }
 
   @override
@@ -75,6 +162,15 @@ class _ExampleState extends State<Example> {
             onPressed: busy ? null : export,
             child: const Text('Export sample'),
           ),
+          ElevatedButton(
+            onPressed: busy || original == null ? null : composite,
+            child: const Text('Composite caption'),
+          ),
+          if (compositeCancellation case final cancellation?)
+            TextButton(
+              onPressed: cancellation.cancel,
+              child: const Text('Cancel composite'),
+            ),
         ],
       ),
     ),

@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 
 /// Container/codec support is discovered per device, not inferred from OS.
+export 'composite.dart';
+
 enum VideoCodec { h264, hevc, prores422, prores4444 }
 
 class VideoExportException implements Exception {

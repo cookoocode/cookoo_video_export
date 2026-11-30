@@ -24,6 +24,7 @@ public final class CookooVideoExportPlugin: NSObject, FlutterPlugin {
   private let queue = DispatchQueue(label: "com.cookoo.video_export", qos: .userInitiated)
   private var sessions: [Int: EncodeSession] = [:]
   private var nextId = 1
+  private let composites = CompositeChannel()
   private var audioJobs: [Int: AudioMuxJob] = [:]
 
   public static func register(with registrar: FlutterPluginRegistrar) {
@@ -33,7 +34,10 @@ public final class CookooVideoExportPlugin: NSObject, FlutterPlugin {
     let messenger = registrar.messenger()
     #endif
     let channel = FlutterMethodChannel(name: "cookoo_video_export/encoder", binaryMessenger: messenger)
-    registrar.addMethodCallDelegate(CookooVideoExportPlugin(), channel: channel)
+    let plugin = CookooVideoExportPlugin()
+    let composite = FlutterMethodChannel(name: "cookoo_video_export/composite", binaryMessenger: messenger)
+    composite.setMethodCallHandler { call, result in plugin.composites.handle(call, result: result) }
+    registrar.addMethodCallDelegate(plugin, channel: channel)
   }
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -108,6 +112,7 @@ public final class CookooVideoExportPlugin: NSObject, FlutterPlugin {
   }
 
   public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+    composites.close()
     audioJobs.values.forEach { $0.cancel() }
     audioJobs.removeAll()
     queue.async { self.sessions.values.forEach { $0.cancel() }; self.sessions.removeAll() }

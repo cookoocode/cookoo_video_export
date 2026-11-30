@@ -90,3 +90,23 @@ Device smoke artifacts are printed as tagged base64 chunks, so Flutter's test-ap
 ## Future publication
 
 Choose/verify the public package name and confirm the licence. Review the platform support matrix, run both example builds and physical-device tests, then inspect `dart pub publish --dry-run`. Remove `publish_to: none` only when pub.dev publication is intended. The apps can then replace Git dependencies with the published version.
+
+## Composite onto an existing video
+
+`CompositeJob` accepts ordered PNG tracks and renders in normalized display
+coordinates. Each interval includes its start and excludes its end. Later
+tracks draw on top. Optional scale keyframes interpolate around the image
+center. Caption tools can also pre-render animation steps as separate
+intervals. Keep the PNG files available until the job completes.
+
+`CompositeOutputSpec(path: ...)` writes a new H.264 MP4 at the source display
+size. Android uses Media3 and iOS uses AVFoundation/Core Image. Both use source
+presentation times and request SDR output. Actual codec support depends on the
+device. The default audio policy passes AAC through and preserves a single
+unity-rate MP4 edit list. For unsupported passthrough formats, use
+`AudioPolicy.reencode`. Progress is a fraction from zero to one. Call
+`CompositeCancellation.cancel()` to cancel an active job and discard its partial
+file. The frame encoder and audio mux APIs still use their existing channel.
+
+The example app's **Export sample** creates a source clip. **Composite caption**
+then draws a timed caption onto that clip.

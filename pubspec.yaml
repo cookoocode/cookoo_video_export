@@ -1,6 +1,6 @@
 name: cookoo_video_export
 description: Deterministic Flutter frame encoding using AVFoundation and MediaCodec, with local audio muxing.
-version: 0.1.0
+version: 0.2.0
 publish_to: none
 repository: https://github.com/cookoocode/cookoo_video_export
 issue_tracker: https://github.com/cookoocode/cookoo_video_export/issues

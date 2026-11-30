@@ -1,3 +1,9 @@
+## 0.2.0
+
+- Add source-video compositing on Android, iOS and macOS.
+- Keep the existing frame-encoder and audio-mux APIs.
+- Owner rebuild checks remain for Endcrawl and Starcrawler.
+
 ## 0.1.0
 
 - Extracted Endcrawl's AVFoundation and MediaCodec video encoders.
